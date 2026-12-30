@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://www.rakshakfirewall.com"
+  />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>Rakshak Firewall — Live Security &amp; WAF Console</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="brand-badge" aria-hidden="true">RF</span>
+        <div>
+          <span class="brand-title">Rakshak Firewall</span>
+          <span class="brand-sub">Live WAF, Rate Limiter &amp; Edge Demo</span>
+        </div>
+      </div>
+      <div class="status-pills">
+        <span id="host-mode-pill" class="pill pill-muted">Connecting...</span>
+        <span id="waf-mode-pill" class="pill pill-ok">WAF: Enforce</span>
+        <span id="telemetry-pill" class="pill pill-warn">Local WAF Active</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-grid">
+    <section class="stats-grid" aria-label="Live security metrics">
+      <div class="stat-card">
+        <span class="stat-label">Total Requests</span>
+        <strong id="stat-total" class="stat-val">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Allowed</span>
+        <strong id="stat-allowed" class="stat-val text-ok">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Flagged (Monitor)</span>
+        <strong id="stat-flagged" class="stat-val text-warn">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Blocked (403 / 429)</span>
+        <strong id="stat-blocked" class="stat-val text-danger">0</strong>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>1. Live WAF Policy &amp; IP Access Control</h2>
+        <span id="sse-indicator" class="pill pill-muted">SSE: Idle</span>
+      </div>
+
+      <div class="policy-grid">
+        <div class="policy-box">
+          <h3>Enforcement &amp; Rate Limiting</h3>
+          <div class="form-grid">
+            <label class="field">
+              <span>WAF Mode</span>
+              <select id="waf-mode-select">
+                <option value="enforce">Enforce (Block attacks with HTTP 403)</option>
+                <option value="monitor">Monitor (Allow &amp; flag in log)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Max Req / 10s Window</span>
+              <input id="rate-limit-input" type="number" min="2" max="500" value="15" />
+            </label>
+            <label class="field">
+              <span>Auto-Ban Duration (sec)</span>
+              <input id="autoban-input" type="number" min="5" max="3600" value="120" />
+            </label>
+          </div>
+          <div class="form-actions mt-sm">
+            <button type="button" id="btn-save-rules" class="btn btn-primary">Apply Security Policy</button>
+            <button type="button" id="btn-clear-bans" class="btn btn-secondary">Clear Temp Auto-Bans</button>
+          </div>
+        </div>
+
+        <div class="policy-box">
+          <h3>IP Blocklist &amp; Allowlist</h3>
+          <div class="custom-probe">
+            <input id="manage-ip-input" type="text" value="198.51.100.7" aria-label="IP address to manage" />
+            <button type="button" id="btn-ip-block" class="btn btn-danger">Block IP</button>
+            <button type="button" id="btn-ip-allow" class="btn btn-secondary">Allowlist IP</button>
+            <button type="button" id="btn-ip-unblock" class="btn btn-ghost">Remove</button>
+          </div>
+          <div class="ip-lists">
+            <div>
+              <span class="hint">Blocked IPs:</span>
+              <div id="blocklist-chips" class="chip-row"></div>
+            </div>
+            <div>
+              <span class="hint">Allowlisted IPs:</span>
+              <div id="allowlist-chips" class="chip-row"></div>
+            </div>
+            <div>
+              <span class="hint">Active Temp Auto-Bans:</span>
+              <div id="tempban-chips" class="chip-row"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="simulator-section" class="card">
+      <div class="card-head">
+        <h2>2. Live Attack &amp; Traffic Tester</h2>
+        <span class="hint">Requests hit the real WAF engine &amp; rate limiter</span>
+      </div>
+
+      <div class="probe-controls">
+        <label class="field">
+          <span>Client IP (<code>x-forwarded-for</code>)</span>
+          <input id="sim-ip" type="text" value="198.51.100.7" />
+        </label>
+        <label class="field">
+          <span>User-Agent</span>
+          <input id="sim-ua" type="text" value="Mozilla/5.0" />
+        </label>
+        <label class="field">
+          <span>HTTP Method</span>
+          <select id="sim-method">
+            <option value="GET">GET</option>
+            <option value="POST">POST</option>
+            <option value="TRACE">TRACE (Disallowed)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="preset-grid">
+        <button type="button" class="preset-btn" data-path="/pricing" data-ua="Mozilla/5.0">
+          <strong>Clean Visit</strong>
+          <code>GET /pricing</code>
+        </button>
+        <button type="button" class="preset-btn" data-path="/.env" data-ua="Mozilla/5.0">
+          <strong>Dotfile / Secret Scan</strong>
+          <code>GET /.env</code>
+        </button>
+        <button type="button" class="preset-btn" data-path="/../../etc/passwd" data-ua="Mozilla/5.0">
+          <strong>Path Traversal (LFI)</strong>
+          <code>GET /../../etc/passwd</code>
+        </button>
+        <button type="button" class="preset-btn" data-path="/login?user=admin%27%20OR%201=1--" data-ua="Mozilla/5.0">
+          <strong>SQL Injection</strong>
+          <code>/login?user=admin' OR 1=1--</code>
+        </button>
+        <button type="button" class="preset-btn" data-path="/search?q=%3Cscript%3Ealert(1)%3C/script%3E" data-ua="Mozilla/5.0">
+          <strong>XSS Payload</strong>
+          <code>/search?q=&lt;script&gt;...</code>
+        </button>
+        <button type="button" class="preset-btn" data-path="/run?cmd=;whoami" data-ua="Mozilla/5.0">
+          <strong>Command Injection</strong>
+          <code>/run?cmd=;whoami</code>
+        </button>
+        <button type="button" class="preset-btn" data-path="/api/items" data-ua="sqlmap/1.8">
+          <strong>Scanner Bot UA</strong>
+          <code>UA: sqlmap/1.8</code>
+        </button>
+        <button type="button" class="preset-btn" data-kind="flood" data-path="/?flood=1" data-ua="Mozilla/5.0">
+          <strong>Rate-Limit Flood (18x)</strong>
+          <code>Triggers 429 + Auto-Ban</code>
+        </button>
+      </div>
+
+      <div class="custom-probe">
+        <input id="custom-path" type="text" value="/api/orders?id=1" aria-label="Custom request path" />
+        <input id="custom-body" type="text" placeholder="Optional POST body (e.g. q=<script>alert(1)</script>)" aria-label="Custom POST body" />
+        <button type="button" id="btn-custom-probe" class="btn btn-primary">Send Request</button>
+      </div>
+
+      <div id="probe-preview" class="code-preview" hidden>
+        <div class="preview-head">
+          <span id="preview-title">Last Response</span>
+          <span id="preview-status" class="pill">200 OK</span>
+        </div>
+        <pre id="preview-body"></pre>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>3. Real-Time Security Event Stream</h2>
+        <button type="button" id="btn-clear-log" class="btn btn-ghost btn-sm">Reset Log &amp; Counters</button>
+      </div>
+      <div class="table-wrap">
+        <table class="log-table">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Source</th>
+              <th>Visitor IP</th>
+              <th>Request</th>
+              <th>Rule / Category</th>
+              <th>Verdict</th>
+            </tr>
+          </thead>
+          <tbody id="log-tbody">
+            <tr class="empty-row">
+              <td colspan="6">Waiting for requests... Click a preset or hit <code>http://127.0.0.1:3000/.env</code> with curl.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="config-section" class="card">
+      <div class="card-head">
+        <h2>4. Optional Remote Rakshak Cloud Sync</h2>
+        <span class="hint">Connect your <code>rakshakfirewall.com</code> Site ID + Browser Key</span>
+      </div>
+      <form id="credentials-form" class="form-grid">
+        <label class="field">
+          <span>Rakshak Origin</span>
+          <input id="cfg-origin" type="url" value="https://www.rakshakfirewall.com" required />
+        </label>
+        <label class="field">
+          <span>Site ID (<code>site_id</code>)</span>
+          <input id="cfg-site-id" type="text" placeholder="e.g. 9f2c... (from Websites → Integration)" />
+        </label>
+        <label class="field">
+          <span>Browser Key (<code>x-site-key</code>)</span>
+          <input id="cfg-browser-key" type="text" placeholder="Public browser key" />
+        </label>
+        <label class="checkbox-field">
+          <input id="cfg-edge-mode" type="checkbox" />
+          <span>Vercel Edge Middleware active (skip duplicate browser <code>/api/ingest</code>)</span>
+        </label>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Save Settings</button>
+          <button type="button" id="btn-send-live" class="btn btn-secondary">Send Live Cloud Ping</button>
+          <button type="button" id="btn-clear-cfg" class="btn btn-ghost">Reset</button>
+        </div>
+      </form>
+      <p id="config-feedback" class="feedback" role="status" aria-live="polite"></p>
+    </section>
+  </main>
+
+  <footer class="container footer">
+    <p>
+      Hardened CSP (<code>script-src 'self'</code>, <code>object-src 'none'</code>), sliding-window rate limiter,
+      evasion-decoding WAF, and Vercel Edge <code>middleware.js</code>.
+    </p>
+  </footer>
+
+  <script src="./config.js" defer></script>
+  <script src="./rakshak.js" defer></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
