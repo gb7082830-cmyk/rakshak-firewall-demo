@@ -157,3 +157,168 @@ export function buildBlockedHtml({ title = "Access Restricted", message = "", ru
 </body>
 </html>`;
 }
+
+function createTimeoutSignal(ms) {
+  return typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+    ? AbortSignal.timeout(ms)
+    : undefined;
+}
+
+function forwardEdgeIngest({
+  rakshakUrl,
+  siteId,
+  ingestSecret,
+  ip,
+  country,
+  city,
+  requestPath,
+  method,
+  userAgent,
+  waitUntil,
+}) {
+  if (!siteId || !ingestSecret || !ip) return;
+  const init = {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-ingest-secret": ingestSecret,
+      "x-visitor-ip": ip,
+      "x-visitor-country": country || "",
+      "x-visitor-city": city ? encodeURIComponent(city) : "",
+    },
+    body: JSON.stringify({
+      site_id: siteId,
+      url: requestPath,
+      method,
+      user_agent: (userAgent || "").slice(0, 500),
+    }),
+  };
+  const sig = createTimeoutSignal(2500);
+  if (sig) init.signal = sig;
+  const p = fetch(`${rakshakUrl}/api/ingest`, init).catch(() => {});
+  if (typeof waitUntil === "function") {
+    waitUntil(p);
+  }
+}
+
+/**
+ * Unified Edge WAF + Rakshak Cloud evaluator shared by Vercel, Netlify, and Cloudflare Pages.
+ * Returns a 403 Response if blocked, or null when the request is allowed to proceed.
+ */
+export async function evaluateEdgeRequest({
+  pathname = "/",
+  search = "",
+  method = "GET",
+  userAgent = "",
+  ip = "",
+  country = "",
+  city = "",
+  rakshakUrl = "https://www.rakshakfirewall.com",
+  siteId = "",
+  ingestSecret = "",
+  wafMode = "enforce",
+  waitUntil,
+}) {
+  const reqMethod = (method || "GET").toUpperCase();
+  if (isSafeStaticAsset(pathname, reqMethod, search)) {
+    return null;
+  }
+
+  const baseUrl = String(rakshakUrl || "https://www.rakshakfirewall.com").replace(/\/+$/, "");
+  const requestPath = `${pathname}${search}`.slice(0, 2000);
+  const mode = String(wafMode || "enforce").trim().toLowerCase();
+
+  const waf = inspectRequest({ pathname, search, method: reqMethod, userAgent });
+  if (waf.matched && mode === "enforce") {
+    forwardEdgeIngest({
+      rakshakUrl: baseUrl,
+      siteId,
+      ingestSecret,
+      ip,
+      country,
+      city,
+      requestPath,
+      method: reqMethod,
+      userAgent,
+      waitUntil,
+    });
+    return new Response(
+      buildBlockedHtml({
+        message: `Blocked suspicious ${waf.primary.category} pattern.`,
+        rule: waf.primary.name,
+        ip,
+      }),
+      {
+        status: 403,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+          "X-Rakshak-WAF": waf.primary.id,
+        },
+      }
+    );
+  }
+
+  if (!siteId || !ingestSecret || !ip) {
+    return null;
+  }
+
+  let check = { blocked: false, message: "" };
+  try {
+    const checkInit = {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-ingest-secret": ingestSecret,
+      },
+      body: JSON.stringify({
+        site_id: siteId,
+        ip,
+        country,
+        path: requestPath,
+        method: reqMethod,
+      }),
+    };
+    const sig = createTimeoutSignal(5000);
+    if (sig) checkInit.signal = sig;
+    const res = await fetch(`${baseUrl}/api/check-ip`, checkInit);
+    if (res.ok) {
+      check = await res.json();
+    }
+  } catch {
+    check = { blocked: false, message: "" };
+  }
+
+  if (check && check.blocked === true) {
+    return new Response(
+      buildBlockedHtml({
+        message: check.message || "Your IP address is on the website blocklist.",
+        rule: "Rakshak IP Blocklist",
+        ip,
+      }),
+      {
+        status: 403,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+        },
+      }
+    );
+  }
+
+  forwardEdgeIngest({
+    rakshakUrl: baseUrl,
+    siteId,
+    ingestSecret,
+    ip,
+    country,
+    city,
+    requestPath,
+    method: reqMethod,
+    userAgent,
+    waitUntil,
+  });
+
+  return null;
+}
+

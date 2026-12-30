@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: rakshak-firewall-demo
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: node server.mjs
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: RAKSHAK_WAF_MODE
+        value: enforce

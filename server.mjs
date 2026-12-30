@@ -7,7 +7,11 @@ import { buildBlockedHtml, inspectRequest } from "./waf-rules.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
-const HOST = "127.0.0.1";
+const HOST =
+  process.env.HOST ||
+  (process.env.RENDER || process.env.KOYEB_APP_NAME || process.env.RAILWAY_ENVIRONMENT
+    ? "0.0.0.0"
+    : "127.0.0.1");
 const MAX_BODY_BYTES = 64 * 1024;
 const RATE_WINDOW_MS = 10_000;
 
