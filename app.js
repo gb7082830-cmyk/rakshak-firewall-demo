@@ -1,10 +1,14 @@
 import { inspectRequest } from "./waf-rules.js";
 
+const LIVE_STATE_KEY = "rakshak_demo_live_state_v1";
+
 const el = {
   hostPill: document.getElementById("host-mode-pill"),
   wafPill: document.getElementById("waf-mode-pill"),
   telPill: document.getElementById("telemetry-pill"),
+  liveClock: document.getElementById("live-clock"),
   ssePill: document.getElementById("sse-indicator"),
+  btnToggleStream: document.getElementById("btn-toggle-stream"),
   statTotal: document.getElementById("stat-total"),
   statAllowed: document.getElementById("stat-allowed"),
   statFlagged: document.getElementById("stat-flagged"),
@@ -44,6 +48,8 @@ const el = {
 };
 
 let isLocalBackend = location.hostname === "127.0.0.1" || location.hostname === "localhost";
+let autoFeedEnabled = true;
+let lastAppliedState = null;
 
 async function detectLiveBackend() {
   if (location.hostname.endsWith("github.io")) {
@@ -64,17 +70,58 @@ async function detectLiveBackend() {
   return false;
 }
 
-// Fallback client-side state when deployed on static GitHub Pages without Node backend.
-const staticFallbackState = {
-  mode: "enforce",
-  rateLimitMax: 15,
-  autoBanSeconds: 120,
-  stats: { total: 0, allowed: 0, flagged: 0, blocked: 0, rateLimited: 0 },
-  blocklist: ["203.0.113.66"],
-  allowlist: [],
-  tempBans: [],
-  events: [],
-};
+function defaultStaticState() {
+  return {
+    mode: "enforce",
+    rateLimitMax: 15,
+    autoBanSeconds: 120,
+    stats: { total: 0, allowed: 0, flagged: 0, blocked: 0, rateLimited: 0 },
+    blocklist: ["203.0.113.66"],
+    allowlist: [],
+    tempBans: [],
+    events: [],
+  };
+}
+
+function loadStaticState() {
+  const base = defaultStaticState();
+  try {
+    const raw = window.localStorage.getItem(LIVE_STATE_KEY);
+    if (!raw) return base;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return base;
+    return {
+      ...base,
+      ...parsed,
+      stats: { ...base.stats, ...(parsed.stats || {}) },
+      blocklist: Array.isArray(parsed.blocklist) ? parsed.blocklist : base.blocklist,
+      allowlist: Array.isArray(parsed.allowlist) ? parsed.allowlist : [],
+      tempBans: Array.isArray(parsed.tempBans) ? parsed.tempBans : [],
+      events: Array.isArray(parsed.events) ? parsed.events.slice(0, 60) : [],
+    };
+  } catch (_) {
+    return base;
+  }
+}
+
+function saveStaticState(state) {
+  try {
+    const copy = {
+      mode: state.mode,
+      rateLimitMax: state.rateLimitMax,
+      autoBanSeconds: state.autoBanSeconds,
+      stats: state.stats,
+      blocklist: state.blocklist,
+      allowlist: state.allowlist,
+      tempBans: state.tempBans,
+      events: (state.events || []).slice(0, 60),
+    };
+    window.localStorage.setItem(LIVE_STATE_KEY, JSON.stringify(copy));
+  } catch (_) {}
+}
+
+// Persistent client-side state when deployed on static GitHub Pages without Node backend.
+const staticFallbackState = loadStaticState();
 
 function client() {
   return window.RakshakDemoClient;
@@ -144,6 +191,7 @@ function renderEvents(events) {
 }
 
 function applyState(state) {
+  lastAppliedState = state;
   el.statTotal.textContent = String(state.stats.total);
   el.statAllowed.textContent = String(state.stats.allowed);
   el.statFlagged.textContent = String(state.stats.flagged);
@@ -155,11 +203,16 @@ function applyState(state) {
 
   el.wafPill.textContent = state.mode === "enforce" ? "WAF: Enforce" : "WAF: Monitor";
   el.wafPill.className = state.mode === "enforce" ? "pill pill-ok" : "pill pill-warn";
+  el.liveClock.textContent = `Live: ${new Date().toLocaleTimeString()}`;
 
   renderChips(el.blockChips, state.blocklist, "chip-danger", "None");
   renderChips(el.allowChips, state.allowlist, "chip-ok", "None");
   renderChips(el.tempBanChips, state.tempBans, "chip-warn", "None");
   renderEvents(state.events);
+
+  if (!isLocalBackend) {
+    saveStaticState(state);
+  }
 }
 
 function syncCloudConfig() {
@@ -211,8 +264,8 @@ async function postLiveJson(endpoint, payload) {
   return res.json();
 }
 
-async function runProbe({ path, ua, method, body }) {
-  const ip = (el.simIp.value || "198.51.100.7").trim();
+async function runProbe({ path, ua, method, body, ip: customIp, sendCloud = true, updatePreview = true }) {
+  const ip = (customIp || el.simIp.value || "198.51.100.7").trim();
   const reqMethod = (method || el.simMethod.value || "GET").toUpperCase();
   const reqUa = ua !== undefined ? ua : el.simUa.value || "Mozilla/5.0";
   const reqBody = body || "";
@@ -238,8 +291,12 @@ async function runProbe({ path, ua, method, body }) {
     } catch {
       parsed = { http_status: res.status, html_response_preview: text.slice(0, 400) };
     }
-    showPreview(`Live WAF Probe: ${reqMethod} ${path}`, res.status, parsed);
-    void client().sendVisit(path);
+    if (updatePreview) {
+      showPreview(`Live WAF Probe: ${reqMethod} ${path}`, res.status, parsed);
+    }
+    if (sendCloud) {
+      void client().sendVisit(path);
+    }
     return;
   }
 
@@ -330,9 +387,14 @@ async function runProbe({ path, ua, method, body }) {
   else if (suspicious) staticFallbackState.stats.flagged += 1;
   else staticFallbackState.stats.allowed += 1;
   staticFallbackState.events.unshift(entry);
+  if (staticFallbackState.events.length > 60) {
+    staticFallbackState.events.length = 60;
+  }
   applyState(staticFallbackState);
-  const tel = await client().sendVisit(path);
-  showPreview(`Probe: ${reqMethod} ${path}`, statusCode, { entry, browser_ingest: tel });
+  const tel = sendCloud ? await client().sendVisit(path) : { skipped: true, reason: "background_feed" };
+  if (updatePreview) {
+    showPreview(`Probe: ${reqMethod} ${path}`, statusCode, { entry, browser_ingest: tel });
+  }
 }
 
 function connectLiveStream() {
@@ -480,8 +542,69 @@ el.btnSendLive.addEventListener("click", async () => {
   showPreview("Remote Rakshak Telemetry Ping", res.status || 200, res);
 });
 
+const LIVE_TRAFFIC_SAMPLES = [
+  { path: "/", ua: "Mozilla/5.0", ip: "203.0.113.24", method: "GET" },
+  { path: "/pricing", ua: "Mozilla/5.0", ip: "192.0.2.15", method: "GET" },
+  { path: "/.env", ua: "Mozilla/5.0", ip: "192.0.2.88", method: "GET" },
+  { path: "/docs/api", ua: "Mozilla/5.0", ip: "198.51.100.42", method: "GET" },
+  { path: "/login?user=admin%27%20OR%201=1--", ua: "Mozilla/5.0", ip: "198.51.100.7", method: "GET" },
+  { path: "/search?q=%3Cscript%3Ealert(1)%3C/script%3E", ua: "Mozilla/5.0", ip: "203.0.113.91", method: "GET" },
+  { path: "/api/items", ua: "sqlmap/1.8", ip: "198.51.100.77", method: "GET" },
+  { path: "/blog/launch-notes", ua: "Mozilla/5.0", ip: "192.0.2.19", method: "GET" },
+  { path: "/../../etc/passwd", ua: "curl/8.4.0", ip: "203.0.113.66", method: "GET" },
+  { path: "/status", ua: "Mozilla/5.0", ip: "198.51.100.12", method: "GET" },
+];
+
+el.btnToggleStream.addEventListener("click", () => {
+  autoFeedEnabled = !autoFeedEnabled;
+  el.btnToggleStream.textContent = autoFeedEnabled ? "Auto-Feed: ON" : "Auto-Feed: PAUSED";
+  el.btnToggleStream.className = autoFeedEnabled ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm";
+});
+
+function startLiveLoops() {
+  let cursor = 0;
+
+  // Seed initial live activity on a fresh visit so the console is immediately populated.
+  if (!isLocalBackend && staticFallbackState.events.length === 0) {
+    for (let i = 0; i < 4; i++) {
+      const s = LIVE_TRAFFIC_SAMPLES[cursor % LIVE_TRAFFIC_SAMPLES.length];
+      cursor += 1;
+      void runProbe({ ...s, sendCloud: false, updatePreview: false });
+    }
+  }
+
+  // 1-second ticker for live clock and auto-ban countdowns.
+  window.setInterval(() => {
+    el.liveClock.textContent = `Live: ${new Date().toLocaleTimeString()}`;
+    if (!isLocalBackend && staticFallbackState.tempBans.length > 0) {
+      const now = Date.now();
+      staticFallbackState.tempBans = staticFallbackState.tempBans
+        .filter((b) => b.expiresAt > now)
+        .map((b) => ({
+          ...b,
+          remainingSeconds: Math.max(0, Math.ceil((b.expiresAt - now) / 1000)),
+        }));
+      renderChips(el.tempBanChips, staticFallbackState.tempBans, "chip-warn", "None");
+    } else if (isLocalBackend && lastAppliedState && lastAppliedState.tempBans && lastAppliedState.tempBans.length > 0) {
+      lastAppliedState.tempBans = lastAppliedState.tempBans
+        .map((b) => ({ ...b, remainingSeconds: Math.max(0, b.remainingSeconds - 1) }))
+        .filter((b) => b.remainingSeconds > 0);
+      renderChips(el.tempBanChips, lastAppliedState.tempBans, "chip-warn", "None");
+    }
+  }, 1000);
+
+  // Automatic live request feed every 2.5 seconds.
+  window.setInterval(() => {
+    if (!autoFeedEnabled || document.hidden) return;
+    const sample = LIVE_TRAFFIC_SAMPLES[cursor % LIVE_TRAFFIC_SAMPLES.length];
+    cursor += 1;
+    void runProbe({ ...sample, sendCloud: false, updatePreview: false });
+  }, 2500);
+}
+
 (async function init() {
   await detectLiveBackend();
   syncCloudConfig();
   connectLiveStream();
+  startLiveLoops();
 })();

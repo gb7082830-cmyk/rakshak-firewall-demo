@@ -193,6 +193,13 @@ code {
   margin-bottom: 1rem;
 }
 
+.head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
 h2 {
   margin: 0;
   font-size: 1.08rem;

@@ -25,6 +25,7 @@
         <span id="host-mode-pill" class="pill pill-muted">Connecting...</span>
         <span id="waf-mode-pill" class="pill pill-ok">WAF: Enforce</span>
         <span id="telemetry-pill" class="pill pill-warn">Local WAF Active</span>
+        <span id="live-clock" class="pill pill-ok">Live: --:--:--</span>
       </div>
     </div>
   </header>
@@ -185,7 +186,10 @@
     <section class="card">
       <div class="card-head">
         <h2>3. Real-Time Security Event Stream</h2>
-        <button type="button" id="btn-clear-log" class="btn btn-ghost btn-sm">Reset Log &amp; Counters</button>
+        <div class="head-actions">
+          <button type="button" id="btn-toggle-stream" class="btn btn-primary btn-sm">Auto-Feed: ON</button>
+          <button type="button" id="btn-clear-log" class="btn btn-ghost btn-sm">Reset Log &amp; Counters</button>
+        </div>
       </div>
       <div class="table-wrap">
         <table class="log-table">
