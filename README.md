@@ -24,5 +24,6 @@ node server.mjs
 
 ## Deploy Live
 
-- **Vercel (Active Edge WAF + HTTP 403 Blocking):** Push this folder to GitHub, import into Vercel, optionally set `RAKSHAK_SITE_ID`, `RAKSHAK_INGEST_SECRET`, and `RAKSHAK_WAF_MODE=enforce` in Vercel Environment Variables.
-- **GitHub Pages (Static + Client Telemetry):** Enable GitHub Pages on the repo and configure `siteId` + `browserKey` in `config.js` or the UI.
+- **Netlify (Active Edge WAF + HTTP 403 Blocking):** Import [`gb7082830-cmyk/rakshak-firewall-demo`](https://github.com/gb7082830-cmyk/rakshak-firewall-demo) in Netlify (`netlify.toml` + `netlify/edge-functions/rakshak.js` run automatically). Optionally set `RAKSHAK_SITE_ID`, `RAKSHAK_INGEST_SECRET`, and `RAKSHAK_WAF_MODE=enforce` in Netlify Environment Variables.
+- **Vercel (Active Edge WAF + HTTP 403 Blocking):** Import the repo into Vercel (`middleware.js` + `vercel.json`), optionally set `RAKSHAK_SITE_ID`, `RAKSHAK_INGEST_SECRET`, and `RAKSHAK_WAF_MODE=enforce` in Vercel Environment Variables.
+- **GitHub Pages (Static + Live Auto-Updating WAF Console):** Already live on `main` (`config.js` + `rakshak.js`).
